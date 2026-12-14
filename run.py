@@ -2,10 +2,15 @@ import argparse
 import logging
 import time
 
+from src.calibration import CalibrationAnalysis
+from src.config import MAIN_MODELS
+from src.conformal import ConformalAnalysis
 from src.data import HelocDataset
 from src.eda import ExploratoryAnalysis
 from src.evaluation import ModelEvaluator
 from src.models import ModelTrainer
+from src.partition import PartitionSummary
+from src.threshold import ThresholdTuner
 
 logger = logging.getLogger(__name__)
 
@@ -27,21 +32,34 @@ def main() -> None:
     logging.getLogger("interpret").setLevel(logging.WARNING)
     start = time.perf_counter()
 
-    logger.info("Step 1/5: loading data")
+    logger.info("Step 1/8: loading data")
     dataset = HelocDataset.from_openml()
 
-    logger.info("Step 2/5: splitting data")
+    logger.info("Step 2/8: splitting data")
     split = dataset.split()
+    PartitionSummary(split).run()
 
-    logger.info("Step 3/5: exploratory analysis")
-    ExploratoryAnalysis(split.X_train, split.y_train).run()
+    logger.info("Step 3/8: exploratory analysis")
+    exploratory_analysis = ExploratoryAnalysis(dataset.X, dataset.y)
+    exploratory_analysis.run()
+    exploratory_analysis.robustness_table(split.X_train, split.y_train)
 
-    logger.info("Step 4/5: training models")
+    logger.info("Step 4/8: training models")
     trainer = ModelTrainer(split, dataset.special_value_indicators(), retrain=args.retrain)
     models = trainer.train_all()
+    main_models = [model for model in models if model.name in MAIN_MODELS]
 
-    logger.info("Step 5/5: evaluating models on the test set")
+    logger.info("Step 5/8: evaluating models on the test set")
     ModelEvaluator(models, split).run()
+
+    logger.info("Step 6/8: tuning the decision threshold")
+    ThresholdTuner(models, split, refresh_cache=args.retrain).run()
+
+    logger.info("Step 7/8: calibrating probabilities")
+    CalibrationAnalysis(main_models, split).run()
+
+    logger.info("Step 8/8: building conformal prediction sets")
+    ConformalAnalysis(main_models, split).run()
 
     logger.info("Done in %.1f s", time.perf_counter() - start)
 
