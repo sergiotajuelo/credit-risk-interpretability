@@ -12,3 +12,6 @@ jupyter==1.1.1
 numpy==1.23.5
 scipy==1.10.1
 torch==2.14.1
+venn-abers==1.5.4
+lightgbm==4.7.0
+catboost==1.2.10
