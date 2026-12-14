@@ -12,6 +12,7 @@ FICO HELOC desde OpenML (ID 45553, versión FICO-HELOC-cleaned), con 9871 solici
 
 - Python 3.10, porque PiML, que se usa para GAMI-Net, solo publica paquetes hasta Python 3.10.
 - [uv](https://docs.astral.sh/uv/) para gestionar el entorno (en macOS: `brew install uv`).
+- En macOS, la librería OpenMP que cargan XGBoost y LightGBM (`brew install libomp`).
 
 Probado en macOS con Apple Silicon.
 
@@ -51,32 +52,56 @@ Comprueba el entorno:
 .venv/bin/python run.py
 ```
 
-`run.py` es el único punto de entrada. Descarga el dataset, hace una partición estratificada 60/20/20 en entrenamiento, calibración y test (semilla 42), ejecuta el análisis exploratorio, entrena los modelos y los evalúa en el conjunto de test. El análisis exploratorio y el entrenamiento usan solo el conjunto de entrenamiento. Los códigos especiales (-7, -8, -9, y el valor fuera de rango 9 en `MaxDelq2PublicRecLast12M`) se tratan como ausentes en las figuras y se resumen en una tabla aparte. Durante la ejecución muestra cada paso y los resultados principales (tamaños de las particiones, discrepancias de monotonía, pares muy correlacionados y el código especial con más efecto). Genera:
+`run.py` es el único punto de entrada. Descarga el dataset, hace una partición estratificada 60/20/20 en entrenamiento, calibración y test (semilla 42), ejecuta el análisis exploratorio, entrena los modelos, los evalúa en el conjunto de test, ajusta el umbral de decisión, calibra las probabilidades y construye conjuntos de predicción conforme. Durante la ejecución muestra cada paso y los resultados principales. Las figuras se dibujan a 15 cm de ancho, el que tienen en la memoria.
 
-- `results/figures/eda/fig_tasa_impago_por_variable.png`: tasa de impago por tramo de cada variable, con su dirección esperada.
+El paso de partición genera:
+
+- `results/figures/partition/fig_particion.png` y `results/tables/partition/tabla_particion.csv`: tamaño de cada conjunto y número de solicitudes Good y Bad.
+
+El análisis exploratorio es descriptivo y usa el dataset completo (9871 solicitudes); no se toma ninguna decisión de modelado a partir de él. Los códigos especiales (-7, -8, -9, y el valor fuera de rango 9 en `MaxDelq2PublicRecLast12M`) se tratan como ausentes en las figuras y se resumen en una tabla aparte. Genera:
+
+- `results/figures/eda/fig_distribucion_por_clase_1.png` y `fig_distribucion_por_clase_2.png`: número de solicitudes Good y Bad y tasa de impago por tramo de cada variable.
+- `results/figures/eda/fig_correlacion_objetivo.png` y `results/tables/eda/tabla_correlacion_objetivo.csv`: correlación de Spearman de cada variable con la variable objetivo (Bad = 1).
 - `results/figures/eda/fig_correlacion.png`: correlación de Spearman entre las variables.
+- `results/tables/eda/tabla_clases_objetivo.csv`: número y porcentaje de solicitudes de cada clase.
+- `results/tables/eda/tabla_distribucion_por_clase.csv`: los datos de las figuras de distribución por clase.
 - `results/tables/eda/tabla_monotonia_observada.csv`: dirección monótona observada frente a la esperada para cada variable.
+- `results/tables/eda/tabla_robustez_monotonia.csv`: las direcciones observadas junto a las que se obtienen solo con el conjunto de entrenamiento.
 - `results/tables/eda/tabla_codigos_especiales.csv`: número de casos y tasa de impago de cada código especial.
 
-El paso de entrenamiento ajusta cuatro modelos (regresión logística, XGBoost, EBM y GAMI-Net) con validación cruzada estratificada de 5 bloques sobre el conjunto de entrenamiento. Cada modelo es un pipeline cuyo primer paso es el codificador de códigos especiales, así que las medianas de sustitución se calculan dentro de cada bloque. La mejor configuración se elige por log-loss y también se registra el AUC. El pipeline final se reentrena con todo el conjunto de entrenamiento. Genera:
+El paso de entrenamiento ajusta seis modelos con validación cruzada estratificada de 5 bloques sobre el conjunto de entrenamiento: los cuatro modelos principales (regresión logística, XGBoost, EBM y GAMI-Net), y LightGBM y CatBoost, que solo participan en la comparación de rendimiento y en el ajuste del umbral. Cada modelo es un pipeline cuyo primer paso es el codificador de códigos especiales, así que las medianas de sustitución se calculan dentro de cada bloque. La mejor configuración se elige por log-loss y también se registra el AUC. El pipeline final se reentrena con todo el conjunto de entrenamiento. Genera:
 
-- `results/models/{logistic_regression,xgboost,ebm,gaminet}.joblib`: cada pipeline ajustado con sus mejores hiperparámetros y sus métricas de validación cruzada.
+- `results/models/{logistic_regression,xgboost,ebm,gaminet,lightgbm,catboost}.joblib`: cada pipeline ajustado con sus mejores hiperparámetros y sus métricas de validación cruzada.
 - `results/tables/models/tabla_ajuste_hiperparametros.csv`: mejores hiperparámetros, AUC y log-loss de validación cruzada (media y desviación típica) y tiempo de búsqueda de cada modelo.
 
-Los modelos guardados se cargan en lugar de reentrenarse, así que las siguientes ejecuciones tardan unos segundos. Para reentrenar todos los modelos:
+Los modelos guardados y las predicciones fuera de bloque en caché se cargan en lugar de recalcularse, así que las siguientes ejecuciones tardan unos 30 segundos. Para reentrenar todos los modelos y renovar la caché:
 
 ```bash
 .venv/bin/python run.py --retrain
 ```
 
-El entrenamiento desde cero tarda unos 7-9 minutos en un portátil de 10 núcleos sin GPU, la mayor parte en GAMI-Net.
+El entrenamiento desde cero tarda unos 9-11 minutos en un portátil de 10 núcleos sin GPU, la mayor parte en GAMI-Net.
 
-El paso de evaluación mide los cuatro modelos guardados solo en el conjunto de test (1975 solicitudes), con Bad como clase positiva. Los hiperparámetros están congelados y el conjunto de calibración no se usa. Calcula AUC, Gini, F1 con un umbral fijo de 0,5, Brier score, log-loss y ECE (10 tramos de igual anchura), cada uno con un intervalo de confianza al 95 % por percentiles a partir de 1000 remuestreos bootstrap (semilla 42). Los remuestreos son los mismos para todos los modelos, lo que da también un intervalo de confianza para la diferencia entre cada modelo y XGBoost; una diferencia es significativa cuando su intervalo no contiene el 0. Tarda unos 5 segundos. Genera:
+El paso de evaluación mide los seis modelos guardados solo en el conjunto de test (1975 solicitudes), con Bad como clase positiva. Los hiperparámetros están congelados y el conjunto de calibración no se usa. Calcula AUC, Gini, F1 con un umbral fijo de 0,5, Brier score, log-loss y ECE (10 tramos de igual anchura), cada uno con un intervalo de confianza al 95 % por percentiles a partir de 1000 remuestreos bootstrap (semilla 42). Los remuestreos son los mismos para todos los modelos, lo que da también un intervalo de confianza para la diferencia entre cada modelo y XGBoost; una diferencia es significativa cuando su intervalo no contiene el 0. Genera:
 
 - `results/tables/evaluation/tabla_metricas_o1.csv`: valor e intervalo de confianza de cada métrica para cada modelo.
 - `results/tables/evaluation/tabla_metricas_o1_formateada.csv`: los mismos resultados con una fila por modelo y una columna por métrica, como texto con formato numérico español.
 - `results/tables/evaluation/tabla_diferencias_xgboost.csv`: diferencia respecto a XGBoost para cada modelo y métrica, con su intervalo de confianza y si es significativa.
-- `results/figures/evaluation/fig_diagramas_fiabilidad.png`: diagrama de fiabilidad de cada modelo, con el número de solicitudes por tramo.
+- `results/figures/evaluation/fig_diagramas_fiabilidad.png`: diagrama de fiabilidad de los cuatro modelos principales, con el número de solicitudes por tramo.
+
+El paso del umbral elige, para cada uno de los seis modelos, el umbral de decisión con mayor F1 de Bad (de 0,05 a 0,95 con paso 0,01). Usa predicciones fuera de bloque sobre el conjunto de entrenamiento (5 bloques, hiperparámetros congelados), guardadas en caché en `results/cache/`; los modelos de cada bloque son temporales y no sustituyen a los guardados. Después se miden los modelos guardados en el conjunto de test con ese umbral, sobre los mismos remuestreos bootstrap de antes. La primera ejecución tarda unos 4 minutos, la mayor parte en GAMI-Net y EBM. Genera:
+
+- `results/tables/evaluation/tabla_umbrales.csv` y `tabla_umbrales_formateada.csv`: umbral elegido, F1 en test con 0,5 y con el umbral elegido, ganancia, y diferencia respecto a XGBoost, con intervalos de confianza.
+
+El paso de calibración ajusta Platt scaling, regresión isotónica y Venn-ABERS inductivo sobre el conjunto de calibración para cada uno de los cuatro modelos principales, y mide ECE, log-loss y Brier score en el conjunto de test antes y después. Genera:
+
+- `results/tables/calibration/tabla_calibradores.csv` y `tabla_calibradores_formateada.csv`: cada métrica con su intervalo de confianza, y su diferencia respecto al modelo sin calibrar.
+- `results/tables/calibration/tabla_anchura_venn_abers.csv`: anchura del intervalo de probabilidad [p0, p1] de Venn-ABERS.
+- `results/figures/calibration/fig_fiabilidad_venn_abers.png`: diagramas de fiabilidad antes y después de Venn-ABERS.
+
+El paso conforme construye conjuntos de predicción con MAPIE (método `lac`) para los cuatro modelos principales, con el conjunto de calibración y una cobertura objetivo del 90 %. Genera:
+
+- `results/tables/calibration/tabla_conforme.csv`: cobertura en test, tamaño medio del conjunto y porcentaje de conjuntos con una clase, con dos clases y vacíos.
 
 Para formatear y revisar el código:
 
@@ -107,9 +132,14 @@ GAMI-Net se crea con `n_jobs=1`. Con más hilos el proceso hace segfault, porque
     ├── config.py           Constantes: semilla, códigos especiales, direcciones esperadas, rutas de salida
     ├── data.py             Descarga del dataset y partición en entrenamiento, calibración y test
     ├── preprocessing.py    Codificador de códigos especiales
+    ├── reporting.py        Estilo de las figuras, formato numérico español y guardado de figuras y tablas
+    ├── partition.py        Tamaño y proporción de clases de cada conjunto
     ├── eda.py              Análisis exploratorio
     ├── models.py           Búsqueda de hiperparámetros y entrenamiento
-    └── evaluation.py       Métricas en test, intervalos bootstrap y diagramas de fiabilidad
+    ├── evaluation.py       Métricas en test, intervalos bootstrap y diagramas de fiabilidad
+    ├── threshold.py        Umbral de decisión elegido con predicciones fuera de bloque
+    ├── calibration.py      Calibración con Platt, isotónica y Venn-ABERS
+    └── conformal.py        Conjuntos de predicción conforme
 ```
 
 ## Licencia
