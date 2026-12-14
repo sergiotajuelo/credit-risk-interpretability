@@ -32,6 +32,15 @@ EXPECTED_DIRECTION = {
     "PercentTradesWBalance": "none",
 }
 
+# The data contradict the dictionary in these two features, so they are left out of the
+# domain-coherence metric.
+CONTRADICTORY_FEATURES = ("NumTrades60Ever2DerogPubRec", "NumTrades90Ever2DerogPubRec")
+COHERENCE_FEATURES = [
+    feature
+    for feature, direction in EXPECTED_DIRECTION.items()
+    if direction != "none" and feature not in CONTRADICTORY_FEATURES
+]
+
 MODIFIABLE = [
     "NetFractionRevolvingBurden",
     "NetFractionInstallBurden",
@@ -60,19 +69,27 @@ EDA_MAX_DISTINCT_FOR_VALUE_BINS = 12
 EDA_N_QUANTILE_BINS = 10
 EDA_MONOTONICITY_RHO_THRESHOLD = 0.5
 EDA_HIGH_CORRELATION_THRESHOLD = 0.8
+EDA_CORRELATION_LABEL_THRESHOLD = 0.6
 FIGURE_DPI = 200
+FIGURE_WIDTH_CM = 15
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = PROJECT_ROOT / "results"
 EDA_FIGURES_DIR = RESULTS_DIR / "figures" / "eda"
 EDA_TABLES_DIR = RESULTS_DIR / "tables" / "eda"
+PARTITION_FIGURES_DIR = RESULTS_DIR / "figures" / "partition"
+PARTITION_TABLES_DIR = RESULTS_DIR / "tables" / "partition"
 MODELS_DIR = RESULTS_DIR / "models"
 MODELS_TABLES_DIR = RESULTS_DIR / "tables" / "models"
 EVALUATION_FIGURES_DIR = RESULTS_DIR / "figures" / "evaluation"
 EVALUATION_TABLES_DIR = RESULTS_DIR / "tables" / "evaluation"
 
+CALIBRATION_FIGURES_DIR = RESULTS_DIR / "figures" / "calibration"
+CALIBRATION_TABLES_DIR = RESULTS_DIR / "tables" / "calibration"
+CACHE_DIR = RESULTS_DIR / "cache"
+
 CV_N_SPLITS = 5
-XGB_N_ITER = 100
+N_ITER = {"xgboost": 100, "lightgbm": 50, "catboost": 30}
 LOGISTIC_MAX_ITER = 2000
 
 MODEL_DISPLAY_NAMES = {
@@ -80,7 +97,12 @@ MODEL_DISPLAY_NAMES = {
     "xgboost": "XGBoost",
     "ebm": "EBM",
     "gaminet": "GAMI-Net",
+    "lightgbm": "LightGBM",
+    "catboost": "CatBoost",
 }
+
+# LightGBM and CatBoost only take part in the performance comparison (O1).
+MAIN_MODELS = ["logistic_regression", "xgboost", "ebm", "gaminet"]
 
 SEARCH_SPACES = {
     "logistic_regression": {"C": [0.001, 0.003, 0.01, 0.03, 0.1, 1]},
@@ -99,6 +121,21 @@ SEARCH_SPACES = {
         "interact_num": [0, 10],
         "learning_rates": [(0.001, 0.001, 0.0001), (0.005, 0.005, 0.0005)],
     },
+    "lightgbm": {
+        "num_leaves": [7, 15, 31],
+        "learning_rate": [0.01, 0.03, 0.05, 0.1],
+        "n_estimators": [200, 400, 800, 1200],
+        "min_child_samples": [10, 20, 50],
+        "subsample": [0.7, 0.85, 1.0],
+        "colsample_bytree": [0.7, 0.85, 1.0],
+        "reg_lambda": [0, 1, 5, 10],
+    },
+    "catboost": {
+        "depth": [2, 4, 6],
+        "learning_rate": [0.01, 0.03, 0.05, 0.1],
+        "iterations": [200, 400, 800, 1200],
+        "l2_leaf_reg": [1, 3, 5, 10],
+    },
 }
 
 N_BOOTSTRAP = 1000
@@ -106,3 +143,9 @@ DECISION_THRESHOLD = 0.5
 ECE_N_BINS = 10
 CI_PERCENTILES = (2.5, 97.5)
 REFERENCE_MODEL = "xgboost"
+
+THRESHOLD_GRID_MIN = 0.05
+THRESHOLD_GRID_MAX = 0.95
+THRESHOLD_GRID_STEP = 0.01
+
+CONFORMAL_ALPHA = 0.1

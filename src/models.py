@@ -5,8 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
+from catboost import CatBoostClassifier
 from interpret.glassbox import ExplainableBoostingClassifier
+from lightgbm import LGBMClassifier
 from piml.models import GAMINetClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold
@@ -21,10 +24,10 @@ from src.config import (
     MODEL_DISPLAY_NAMES,
     MODELS_DIR,
     MODELS_TABLES_DIR,
+    N_ITER,
     PROJECT_ROOT,
     SEARCH_SPACES,
     SEED,
-    XGB_N_ITER,
 )
 from src.data import DataSplit
 from src.preprocessing import SpecialCodeEncoder
@@ -45,9 +48,27 @@ class TrainedModel:
     cv_log_loss_std: float
     search_time_s: float
 
+    def default_probability(self, X: pd.DataFrame) -> np.ndarray:
+        limit_torch_threads()
+        return np.asarray(self.estimator.predict_proba(X))[:, 1]
+
+
+def cross_validation_folds() -> StratifiedKFold:
+    return StratifiedKFold(n_splits=CV_N_SPLITS, shuffle=True, random_state=SEED)
+
+
+def limit_torch_threads() -> None:
+    """Must run before any prediction or fit of GAMI-Net outside the hyperparameter search."""
+    # A GAMI-Net loaded from disk predicts with torch's default thread count and then hangs
+    # or segfaults (the OpenMP conflict that forces n_jobs=1 in training). torch is imported
+    # here because importing it before xgboost makes loading the XGBoost model segfault.
+    import torch
+
+    torch.set_num_threads(1)
+
 
 class ModelTrainer:
-    """Tunes and fits the four models on the training set only, selecting by log-loss."""
+    """Tunes and fits the models on the training set only, selecting by log-loss."""
 
     def __init__(
         self,
@@ -121,19 +142,19 @@ class ModelTrainer:
         common = {
             "scoring": ["roc_auc", "neg_log_loss"],
             "refit": "neg_log_loss",
-            "cv": StratifiedKFold(n_splits=CV_N_SPLITS, shuffle=True, random_state=SEED),
+            "cv": cross_validation_folds(),
             "error_score": "raise",
             "n_jobs": 1 if name == "gaminet" else -1,
         }
-        if name == "xgboost":
+        if name in N_ITER:
             return RandomizedSearchCV(
-                self._pipeline(name), space, n_iter=XGB_N_ITER, random_state=SEED, **common
+                self._pipeline(name), space, n_iter=N_ITER[name], random_state=SEED, **common
             )
         return GridSearchCV(self._pipeline(name), space, **common)
 
     def _pipeline(self, name: str) -> Pipeline:
         encoder = ("encoder", SpecialCodeEncoder(self.indicators))
-        # Model-level n_jobs=1 for XGBoost and EBM: the search already runs folds in parallel.
+        # One thread per model: the search already runs folds in parallel.
         if name == "logistic_regression":
             model = LogisticRegression(max_iter=LOGISTIC_MAX_ITER, random_state=SEED)
             return Pipeline([encoder, ("scaler", StandardScaler()), (MODEL_STEP, model)])
@@ -147,6 +168,13 @@ class ModelTrainer:
             )
         elif name == "ebm":
             model = ExplainableBoostingClassifier(random_state=SEED, n_jobs=1)
+        elif name == "lightgbm":
+            # subsample has no effect in LightGBM unless subsample_freq is positive.
+            model = LGBMClassifier(subsample_freq=1, random_state=SEED, n_jobs=1, verbose=-1)
+        elif name == "catboost":
+            model = CatBoostClassifier(
+                random_seed=SEED, thread_count=1, verbose=0, allow_writing_files=False
+            )
         else:
             # n_jobs=1: with more threads it segfaults because torch, scikit-learn and xgboost
             # load different OpenMP runtimes. No scaler: GAMI-Net normalizes inputs internally.
