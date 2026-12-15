@@ -52,7 +52,7 @@ Comprueba el entorno:
 .venv/bin/python run.py
 ```
 
-`run.py` es el único punto de entrada. Descarga el dataset, hace una partición estratificada 60/20/20 en entrenamiento, calibración y test (semilla 42), ejecuta el análisis exploratorio, entrena los modelos, los evalúa en el conjunto de test, ajusta el umbral de decisión, calibra las probabilidades, construye conjuntos de predicción conforme y mide la calidad de las explicaciones. Durante la ejecución muestra cada paso y los resultados principales. Las figuras se dibujan a 15 cm de ancho, el que tienen en la memoria.
+`run.py` es el único punto de entrada. Descarga el dataset, hace una partición estratificada 60/20/20 en entrenamiento, calibración y test (semilla 42), ejecuta el análisis exploratorio, entrena los modelos, los evalúa en el conjunto de test, ajusta el umbral de decisión, calibra las probabilidades, construye conjuntos de predicción conforme, mide la calidad de las explicaciones y genera contrafactuales. Durante la ejecución muestra cada paso y los resultados principales. Las figuras se dibujan a 15 cm de ancho, el que tienen en la memoria.
 
 El paso de partición genera:
 
@@ -74,7 +74,7 @@ El paso de entrenamiento ajusta seis modelos con validación cruzada estratifica
 - `results/models/{logistic_regression,xgboost,ebm,gaminet,lightgbm,catboost}.joblib`: cada pipeline ajustado con sus mejores hiperparámetros y sus métricas de validación cruzada.
 - `results/tables/models/tabla_ajuste_hiperparametros.csv`: mejores hiperparámetros, AUC y log-loss de validación cruzada (media y desviación típica) y tiempo de búsqueda de cada modelo.
 
-Los modelos guardados y las predicciones fuera de bloque y las explicaciones en caché se cargan en lugar de recalcularse, así que las siguientes ejecuciones tardan unos 30 segundos. Para reentrenar todos los modelos y renovar la caché:
+Los modelos guardados y las predicciones fuera de bloque, las explicaciones y los contrafactuales en caché se cargan en lugar de recalcularse, así que las siguientes ejecuciones tardan unos 30 segundos. Para reentrenar todos los modelos y renovar la caché:
 
 ```bash
 .venv/bin/python run.py --retrain
@@ -111,6 +111,12 @@ El paso de explicaciones explica los cuatro modelos principales sobre una muestr
 - `results/tables/explanations/tabla_tiempos.csv`: tiempo de cálculo de cada conjunto de explicaciones.
 - `results/figures/explanations/fig_calidad_explicaciones.png`: resumen de las métricas.
 - `results/figures/explanations/fig_explicacion_ejemplo.png`: explicación SHAP de una misma solicitud denegada según los cuatro modelos (las 10 variables más importantes).
+
+El paso de contrafactuales toma 100 solicitudes de test al azar (semilla 42) entre las que deniegan los cuatro modelos principales (probabilidad de Bad de al menos 0,5) y pide a DiCE (método `random`, una semilla por solicitud) 3 contrafactuales con clase deseada Good. DiCE trabaja sobre el pipeline completo y las 23 variables originales, y cada variable solo puede tomar valores dentro de su rango de valores válidos de entrenamiento, así que no se propone ningún código especial. Hay dos ejecuciones por modelo: libre (todas las variables) y restringida a las 6 variables modificables. Mide el porcentaje de solicitudes con al menos un contrafactual, la validez (contrafactuales que cambian la decisión, tras redondear a enteros), la proximidad (distancia L1 con cada variable dividida por su rango de entrenamiento), el número medio de variables cambiadas, en la ejecución libre el porcentaje de contrafactuales que solo cambian variables modificables y en la restringida el porcentaje de cambios en variables de endeudamiento que van en la dirección que reduce el riesgo. Los contrafactuales se guardan en caché en `results/cache/counterfactuals/`; calcularlos lleva aproximadamente 1 minuto. Genera:
+
+- `results/tables/counterfactuals/tabla_contrafactuales.csv` y `tabla_contrafactuales_formateada.csv`: las métricas de cada modelo y ejecución.
+- `results/tables/counterfactuals/tabla_contrafactual_ejemplo.csv`: para una solicitud, sus valores originales y el contrafactual restringido más cercano de cada modelo en las variables que cambian.
+- `results/tables/counterfactuals/tabla_tiempos.csv`: tiempo de cálculo de cada ejecución.
 
 Para formatear y revisar el código:
 
@@ -150,7 +156,8 @@ GAMI-Net se crea con `n_jobs=1`. Con más hilos el proceso hace segfault, porque
     ├── calibration.py      Calibración con Platt, isotónica y Venn-ABERS
     ├── conformal.py        Conjuntos de predicción conforme
     ├── explanations.py     Explicaciones SHAP, LIME y propias, con su caché
-    └── explanation_quality.py  Fidelidad, estabilidad, acuerdo y coherencia de las explicaciones
+    ├── explanation_quality.py  Fidelidad, estabilidad, acuerdo y coherencia de las explicaciones
+    └── counterfactuals.py  Contrafactuales de DiCE y su accionabilidad
 ```
 
 ## Licencia

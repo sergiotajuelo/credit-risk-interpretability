@@ -52,7 +52,7 @@ Check the environment:
 .venv/bin/python run.py
 ```
 
-`run.py` is the single entry point. It downloads the dataset, makes a stratified 60/20/20 split into training, calibration and test sets (seed 42), runs the exploratory analysis, trains the models, evaluates them on the test set, tunes the decision threshold, calibrates the probabilities, builds conformal prediction sets and measures the quality of the explanations. While it runs, it prints each step and the main results. The figures are drawn at 15 cm wide, the width they have in the thesis.
+`run.py` is the single entry point. It downloads the dataset, makes a stratified 60/20/20 split into training, calibration and test sets (seed 42), runs the exploratory analysis, trains the models, evaluates them on the test set, tunes the decision threshold, calibrates the probabilities, builds conformal prediction sets, measures the quality of the explanations and generates counterfactuals. While it runs, it prints each step and the main results. The figures are drawn at 15 cm wide, the width they have in the thesis.
 
 The split step writes:
 
@@ -74,7 +74,7 @@ The training step tunes six models with 5-fold stratified cross-validation on th
 - `results/models/{logistic_regression,xgboost,ebm,gaminet,lightgbm,catboost}.joblib`: each fitted pipeline with its best hyperparameters and cross-validation metrics.
 - `results/tables/models/tabla_ajuste_hiperparametros.csv`: best hyperparameters, cross-validation AUC and log-loss (mean and standard deviation) and search time for each model.
 
-Saved models, cached out-of-fold predictions and cached explanations are loaded instead of recomputed, so later runs take about 30 seconds. To retrain all models and refresh the cache:
+Saved models, cached out-of-fold predictions, explanations and counterfactuals are loaded instead of recomputed, so later runs take about 30 seconds. To retrain all models and refresh the cache:
 
 ```bash
 .venv/bin/python run.py --retrain
@@ -111,6 +111,12 @@ The explanation step explains the four main models on a stratified sample of 200
 - `results/tables/explanations/tabla_tiempos.csv`: computing time of each set of explanations.
 - `results/figures/explanations/fig_calidad_explicaciones.png`: summary of the metrics.
 - `results/figures/explanations/fig_explicacion_ejemplo.png`: SHAP explanation of the same denied application according to the four models (10 most important variables).
+
+The counterfactual step takes 100 random test applications (seed 42) among those that all four main models deny (probability of Bad of at least 0.5), and asks DiCE (`random` method, one seed per application) for 3 counterfactuals with the desired class Good. DiCE works on the whole pipeline and the 23 original variables, and each variable may only take values within its range of valid training values, so no special code is proposed. There are two runs per model: free (all variables) and restricted to the 6 modifiable variables. It measures the share of applications with at least one counterfactual, validity (counterfactuals that change the decision, after rounding to integers), proximity (L1 distance with each variable divided by its training range), the mean number of changed variables, in the free run the share of counterfactuals that only change modifiable variables, and in the restricted run the share of changes in debt variables that go in the direction that lowers the risk. Counterfactuals are cached in `results/cache/counterfactuals/`; computing them takes about 1 minute. It writes:
+
+- `results/tables/counterfactuals/tabla_contrafactuales.csv` and `tabla_contrafactuales_formateada.csv`: the metrics for each model and run.
+- `results/tables/counterfactuals/tabla_contrafactual_ejemplo.csv`: for one application, its original values and the closest restricted counterfactual of each model in the variables that change.
+- `results/tables/counterfactuals/tabla_tiempos.csv`: computing time of each run.
 
 To format and lint the code:
 
@@ -150,7 +156,8 @@ GAMI-Net is created with `n_jobs=1`. With more threads the process segfaults, be
     ├── calibration.py      Platt, isotonic and Venn-ABERS calibration
     ├── conformal.py        Conformal prediction sets
     ├── explanations.py     SHAP, LIME and own explanations, with their cache
-    └── explanation_quality.py  Fidelity, stability, agreement and coherence of the explanations
+    ├── explanation_quality.py  Fidelity, stability, agreement and coherence of the explanations
+    └── counterfactuals.py  DiCE counterfactuals and their actionability
 ```
 
 ## License
