@@ -171,3 +171,9 @@ ORDINAL_MONOTONE_VALUES = {
     "MaxDelq2PublicRecLast12M": (0, 1, 2, 3, 4, 7),
     "MaxDelqEver": (2, 3, 4, 5, 6, 8),
 }
+
+COUNTERFACTUAL_TABLES_DIR = RESULTS_DIR / "tables" / "counterfactuals"
+COUNTERFACTUAL_CACHE_DIR = CACHE_DIR / "counterfactuals"
+COUNTERFACTUAL_SAMPLE_SIZE = 100
+COUNTERFACTUALS_PER_REQUEST = 3
+DICE_METHOD = "random"
