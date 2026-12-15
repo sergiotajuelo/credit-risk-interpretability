@@ -52,7 +52,7 @@ Check the environment:
 .venv/bin/python run.py
 ```
 
-`run.py` is the single entry point. It downloads the dataset, makes a stratified 60/20/20 split into training, calibration and test sets (seed 42), runs the exploratory analysis, trains the models, evaluates them on the test set, tunes the decision threshold, calibrates the probabilities and builds conformal prediction sets. While it runs, it prints each step and the main results. The figures are drawn at 15 cm wide, the width they have in the thesis.
+`run.py` is the single entry point. It downloads the dataset, makes a stratified 60/20/20 split into training, calibration and test sets (seed 42), runs the exploratory analysis, trains the models, evaluates them on the test set, tunes the decision threshold, calibrates the probabilities, builds conformal prediction sets and measures the quality of the explanations. While it runs, it prints each step and the main results. The figures are drawn at 15 cm wide, the width they have in the thesis.
 
 The split step writes:
 
@@ -74,7 +74,7 @@ The training step tunes six models with 5-fold stratified cross-validation on th
 - `results/models/{logistic_regression,xgboost,ebm,gaminet,lightgbm,catboost}.joblib`: each fitted pipeline with its best hyperparameters and cross-validation metrics.
 - `results/tables/models/tabla_ajuste_hiperparametros.csv`: best hyperparameters, cross-validation AUC and log-loss (mean and standard deviation) and search time for each model.
 
-Saved models and cached out-of-fold predictions are loaded instead of recomputed, so later runs take about 30 seconds. To retrain all models and refresh the cache:
+Saved models, cached out-of-fold predictions and cached explanations are loaded instead of recomputed, so later runs take about 30 seconds. To retrain all models and refresh the cache:
 
 ```bash
 .venv/bin/python run.py --retrain
@@ -102,6 +102,15 @@ The calibration step fits Platt scaling, isotonic regression and inductive Venn-
 The conformal step builds prediction sets with MAPIE (`lac` method) for the four main models, with the calibration set and a 90% target coverage. It writes:
 
 - `results/tables/calibration/tabla_conforme.csv`: test coverage, mean set size and percentage of sets with one class, two classes and none.
+
+The explanation step explains the four main models on a stratified sample of 200 test applications (seed 42), always over the 23 original variables. SHAP (`PermutationExplainer`, 100 training applications as background) and LIME (`LimeTabularExplainer` on the training set) explain the whole pipeline for all four models; logistic regression, EBM and GAMI-Net also have their own explanation, with each special-code indicator added to its variable. It measures fidelity (change in the probability of Bad when the 3 or 5 most important variables are set to their training median, against 3 or 5 random ones), stability (Spearman correlation with the explanations of 10 noisy copies of each application), agreement between methods (shared variables among the top 5 and, among those, same sign) and coherence with the domain (share of 16 variables whose effect has the direction expected from the FICO data dictionary). Explanations are cached in `results/cache/explanations/`; computing them takes about 20 minutes. It writes:
+
+- `results/tables/explanations/tabla_calidad_explicaciones.csv` and `tabla_calidad_explicaciones_formateada.csv`: fidelity, stability and coherence for each model and method.
+- `results/tables/explanations/tabla_acuerdo_metodos.csv`: agreement in variables and in sign for each pair of methods.
+- `results/tables/explanations/tabla_coherencia_detalle.csv`: correlation and observed direction for each variable, model and method.
+- `results/tables/explanations/tabla_tiempos.csv`: computing time of each set of explanations.
+- `results/figures/explanations/fig_calidad_explicaciones.png`: summary of the metrics.
+- `results/figures/explanations/fig_explicacion_ejemplo.png`: SHAP explanation of the same denied application according to the four models (10 most important variables).
 
 To format and lint the code:
 
@@ -139,7 +148,9 @@ GAMI-Net is created with `n_jobs=1`. With more threads the process segfaults, be
     ├── evaluation.py       Test-set metrics, bootstrap intervals and reliability diagrams
     ├── threshold.py        Decision threshold chosen with out-of-fold predictions
     ├── calibration.py      Platt, isotonic and Venn-ABERS calibration
-    └── conformal.py        Conformal prediction sets
+    ├── conformal.py        Conformal prediction sets
+    ├── explanations.py     SHAP, LIME and own explanations, with their cache
+    └── explanation_quality.py  Fidelity, stability, agreement and coherence of the explanations
 ```
 
 ## License

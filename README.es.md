@@ -52,7 +52,7 @@ Comprueba el entorno:
 .venv/bin/python run.py
 ```
 
-`run.py` es el único punto de entrada. Descarga el dataset, hace una partición estratificada 60/20/20 en entrenamiento, calibración y test (semilla 42), ejecuta el análisis exploratorio, entrena los modelos, los evalúa en el conjunto de test, ajusta el umbral de decisión, calibra las probabilidades y construye conjuntos de predicción conforme. Durante la ejecución muestra cada paso y los resultados principales. Las figuras se dibujan a 15 cm de ancho, el que tienen en la memoria.
+`run.py` es el único punto de entrada. Descarga el dataset, hace una partición estratificada 60/20/20 en entrenamiento, calibración y test (semilla 42), ejecuta el análisis exploratorio, entrena los modelos, los evalúa en el conjunto de test, ajusta el umbral de decisión, calibra las probabilidades, construye conjuntos de predicción conforme y mide la calidad de las explicaciones. Durante la ejecución muestra cada paso y los resultados principales. Las figuras se dibujan a 15 cm de ancho, el que tienen en la memoria.
 
 El paso de partición genera:
 
@@ -74,7 +74,7 @@ El paso de entrenamiento ajusta seis modelos con validación cruzada estratifica
 - `results/models/{logistic_regression,xgboost,ebm,gaminet,lightgbm,catboost}.joblib`: cada pipeline ajustado con sus mejores hiperparámetros y sus métricas de validación cruzada.
 - `results/tables/models/tabla_ajuste_hiperparametros.csv`: mejores hiperparámetros, AUC y log-loss de validación cruzada (media y desviación típica) y tiempo de búsqueda de cada modelo.
 
-Los modelos guardados y las predicciones fuera de bloque en caché se cargan en lugar de recalcularse, así que las siguientes ejecuciones tardan unos 30 segundos. Para reentrenar todos los modelos y renovar la caché:
+Los modelos guardados y las predicciones fuera de bloque y las explicaciones en caché se cargan en lugar de recalcularse, así que las siguientes ejecuciones tardan unos 30 segundos. Para reentrenar todos los modelos y renovar la caché:
 
 ```bash
 .venv/bin/python run.py --retrain
@@ -102,6 +102,15 @@ El paso de calibración ajusta Platt scaling, regresión isotónica y Venn-ABERS
 El paso conforme construye conjuntos de predicción con MAPIE (método `lac`) para los cuatro modelos principales, con el conjunto de calibración y una cobertura objetivo del 90 %. Genera:
 
 - `results/tables/calibration/tabla_conforme.csv`: cobertura en test, tamaño medio del conjunto y porcentaje de conjuntos con una clase, con dos clases y vacíos.
+
+El paso de explicaciones explica los cuatro modelos principales sobre una muestra estratificada de 200 solicitudes de test (semilla 42), siempre sobre las 23 variables originales. SHAP (`PermutationExplainer`, con 100 solicitudes de entrenamiento como fondo) y LIME (`LimeTabularExplainer` sobre el conjunto de entrenamiento) explican el pipeline completo en los cuatro modelos; la regresión logística, EBM y GAMI-Net tienen además su explicación propia, sumando cada indicadora de código especial a su variable. Mide la fidelidad (cambio de la probabilidad de Bad al sustituir las 3 o 5 variables más importantes por su mediana de entrenamiento, frente a 3 o 5 al azar), la estabilidad (correlación de Spearman con las explicaciones de 10 copias con ruido de cada solicitud), el acuerdo entre métodos (variables comunes entre las 5 más importantes y, entre ellas, con el mismo signo) y la coherencia con el dominio (porcentaje de 16 variables cuyo efecto tiene la dirección esperada según el diccionario de datos de FICO). Las explicaciones se guardan en caché en `results/cache/explanations/`; calcularlas lleva unos 20 minutos. Genera:
+
+- `results/tables/explanations/tabla_calidad_explicaciones.csv` y `tabla_calidad_explicaciones_formateada.csv`: fidelidad, estabilidad y coherencia de cada modelo y método.
+- `results/tables/explanations/tabla_acuerdo_metodos.csv`: acuerdo en variables y en signo de cada pareja de métodos.
+- `results/tables/explanations/tabla_coherencia_detalle.csv`: correlación y dirección observada de cada variable, modelo y método.
+- `results/tables/explanations/tabla_tiempos.csv`: tiempo de cálculo de cada conjunto de explicaciones.
+- `results/figures/explanations/fig_calidad_explicaciones.png`: resumen de las métricas.
+- `results/figures/explanations/fig_explicacion_ejemplo.png`: explicación SHAP de una misma solicitud denegada según los cuatro modelos (las 10 variables más importantes).
 
 Para formatear y revisar el código:
 
@@ -139,7 +148,9 @@ GAMI-Net se crea con `n_jobs=1`. Con más hilos el proceso hace segfault, porque
     ├── evaluation.py       Métricas en test, intervalos bootstrap y diagramas de fiabilidad
     ├── threshold.py        Umbral de decisión elegido con predicciones fuera de bloque
     ├── calibration.py      Calibración con Platt, isotónica y Venn-ABERS
-    └── conformal.py        Conjuntos de predicción conforme
+    ├── conformal.py        Conjuntos de predicción conforme
+    ├── explanations.py     Explicaciones SHAP, LIME y propias, con su caché
+    └── explanation_quality.py  Fidelidad, estabilidad, acuerdo y coherencia de las explicaciones
 ```
 
 ## Licencia
