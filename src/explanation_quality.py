@@ -5,6 +5,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.ticker import MultipleLocator
 from scipy.stats import spearmanr
 from sklearn.model_selection import train_test_split
 
@@ -390,6 +391,7 @@ class ExplanationQuality:
                 )
                 ax.grid(axis="x")
             axes[-1].set_xlabel("Contribución SHAP a la probabilidad de impago")
+            axes[-1].xaxis.set_major_locator(MultipleLocator(0.05))
             axes[-1].xaxis.set_major_formatter(comma_formatter(2))
             handles = [
                 plt.Rectangle((0, 0), 1, 1, color=ORANGE),
